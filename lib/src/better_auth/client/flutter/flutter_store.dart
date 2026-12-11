@@ -12,6 +12,7 @@ class AtomListenable<T> implements ValueListenable<T> {
 
   T _snapshot;
   final List<VoidCallback> _listeners = <VoidCallback>[];
+  int _mutations = 0;
   void Function()? _unbind;
 
   @override
@@ -20,20 +21,27 @@ class AtomListenable<T> implements ValueListenable<T> {
   @override
   void addListener(VoidCallback listener) {
     _listeners.add(listener);
+    _mutations++;
     if (_unbind != null) return;
-    _snapshot = store.value;
     _unbind = store.listen((value, _) {
       if (identical(_snapshot, value)) return;
       _snapshot = value;
+      if (_listeners.length == 1) {
+        _listeners[0]();
+        return;
+      }
+      final mutations = _mutations;
       for (final callback in List<VoidCallback>.of(_listeners)) {
+        if (_mutations != mutations && !_listeners.contains(callback)) continue;
         callback();
       }
     });
+    _snapshot = store.value;
   }
 
   @override
   void removeListener(VoidCallback listener) {
-    _listeners.remove(listener);
+    if (_listeners.remove(listener)) _mutations++;
     if (_listeners.isNotEmpty) return;
     _unbind?.call();
     _unbind = null;

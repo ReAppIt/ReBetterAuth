@@ -795,6 +795,64 @@ void main() {
     teardown();
   });
 
+  test(
+    'FlutterOnlineManager reference-counts overlapping setup calls',
+    () async {
+      var listenCount = 0;
+      var cancelCount = 0;
+      final changes = StreamController<List<ConnectivityResult>>.broadcast(
+        onListen: () => listenCount++,
+        onCancel: () => cancelCount++,
+      );
+      addTearDown(changes.close);
+      final manager = FlutterOnlineManager(
+        connectivityChanges: () => changes.stream,
+      );
+
+      final first = manager.setup();
+      final second = manager.setup();
+      expect(listenCount, 1);
+
+      first();
+      first(); // Idempotent teardown must not decrement twice.
+      expect(cancelCount, 0);
+
+      changes.add(<ConnectivityResult>[ConnectivityResult.none]);
+      await settle();
+      expect(manager.isOnline, isFalse);
+
+      second();
+      expect(cancelCount, 1);
+    },
+  );
+
+  test(
+    'flutterClient handles unmodifiable bodies with relative callbackURLs',
+    () async {
+      final server = FakeAuthServer();
+      final storage = MemoryStorage();
+      final browser = FakeBrowser();
+      final client = makeClient(
+        server: server,
+        storage: storage,
+        browser: browser,
+      );
+      const body = <String, Object?>{
+        'provider': 'google',
+        'callbackURL': '/dashboard',
+      };
+      await client.$fetch<Object?>(
+        '/sign-in/social',
+        ClientFetchOption(method: 'POST', body: body),
+      );
+      expect(body['callbackURL'], '/dashboard');
+      expect(
+        server.requests.last.json?['callbackURL'],
+        'better-auth:///dashboard',
+      );
+    },
+  );
+
   test('flutterClient requires a scheme', () {
     expect(
       () => flutterClient(scheme: '', storage: MemoryStorage()),

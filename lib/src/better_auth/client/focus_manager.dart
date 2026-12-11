@@ -25,6 +25,7 @@ class DefaultFocusManager implements AuthFocusManager {
 
   @override
   void setFocused(bool focused) {
+    if (_listeners.isEmpty) return;
     for (final listener in _listeners.toList()) {
       listener(focused);
     }

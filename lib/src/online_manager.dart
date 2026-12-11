@@ -16,6 +16,7 @@ class FlutterOnlineManager implements OnlineManager {
   final ConnectivityChanges _connectivityChanges;
   final Set<OnlineListener> _listeners = <OnlineListener>{};
   StreamSubscription<List<ConnectivityResult>>? _subscription;
+  int _setupCount = 0;
 
   @override
   bool isOnline = true;
@@ -30,6 +31,7 @@ class FlutterOnlineManager implements OnlineManager {
   void setOnline(bool online) {
     if (isOnline == online) return;
     isOnline = online;
+    if (_listeners.isEmpty) return;
     for (final listener in _listeners.toList()) {
       listener(online);
     }
@@ -37,18 +39,25 @@ class FlutterOnlineManager implements OnlineManager {
 
   @override
   void Function() setup() {
-    try {
-      _subscription = _connectivityChanges().listen(
-        (results) => setOnline(
-          results.any((result) => result != ConnectivityResult.none),
-        ),
-        // No connectivity plugin: assume online, as Expo does.
-        onError: (Object _) => setOnline(true),
-      );
-    } on Object {
-      setOnline(true);
+    if (_setupCount == 0) {
+      try {
+        _subscription = _connectivityChanges().listen(
+          (results) => setOnline(
+            results.any((result) => result != ConnectivityResult.none),
+          ),
+          // No connectivity plugin: assume online, as Expo does.
+          onError: (Object _) => setOnline(true),
+        );
+      } on Object {
+        setOnline(true);
+      }
     }
+    _setupCount++;
+    var tornDown = false;
     return () {
+      if (tornDown) return;
+      tornDown = true;
+      if (--_setupCount > 0) return;
       unawaited(_subscription?.cancel());
       _subscription = null;
     };

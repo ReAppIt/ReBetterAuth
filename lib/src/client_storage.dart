@@ -43,27 +43,41 @@ const int storageValueLimit = 1800;
 /// Upper bound on chunks per value.
 const int maxStorageChunks = 100;
 
-int _getUtf8ByteLength(int codePoint) {
-  if (codePoint <= 0x7F) return 1;
-  if (codePoint <= 0x7FF) return 2;
-  if (codePoint <= 0xFFFF) return 3;
-  return 4;
-}
-
 List<String> _splitStorageValue(String value) {
+  final len = value.length;
+  if (len * 3 <= storageValueLimit) return <String>[value];
   final chunks = <String>[];
   var start = 0;
-  var end = 0;
+  var i = 0;
   var bytes = 0;
-  for (final codePoint in value.runes) {
-    final characterBytes = _getUtf8ByteLength(codePoint);
+  while (i < len) {
+    final unit = value.codeUnitAt(i);
+    int unitCount;
+    int characterBytes;
+    if (unit <= 0x7F) {
+      unitCount = 1;
+      characterBytes = 1;
+    } else if (unit <= 0x7FF) {
+      unitCount = 1;
+      characterBytes = 2;
+    } else if (unit >= 0xD800 &&
+        unit <= 0xDBFF &&
+        i + 1 < len &&
+        value.codeUnitAt(i + 1) >= 0xDC00 &&
+        value.codeUnitAt(i + 1) <= 0xDFFF) {
+      unitCount = 2;
+      characterBytes = 4;
+    } else {
+      unitCount = 1;
+      characterBytes = 3;
+    }
     if (bytes + characterBytes > storageValueLimit) {
-      chunks.add(value.substring(start, end));
-      start = end;
+      chunks.add(value.substring(start, i));
+      start = i;
       bytes = 0;
     }
     bytes += characterBytes;
-    end += codePoint > 0xFFFF ? 2 : 1;
+    i += unitCount;
   }
   chunks.add(value.substring(start));
   return chunks;
@@ -186,11 +200,16 @@ List<_ChunkCleanupRange> _getUnusedChunkRanges(
 ];
 
 ({List<(String, String)> writes, List<_ChunkCleanupRange> cleanup})
-_getStorageWritePlan(String key, String value, String? currentBaseValue) {
+_getStorageWritePlan(
+  String key,
+  String value,
+  String? currentBaseValue, [
+  List<String>? precomputedChunks,
+]) {
   final currentMarker = currentBaseValue?.startsWith(chunkMarker) ?? false
       ? _parseChunkMarker(currentBaseValue!)
       : null;
-  final chunks = _splitStorageValue(value);
+  final chunks = precomputedChunks ?? _splitStorageValue(value);
   if (chunks.length == 1) {
     return (
       writes: <(String, String)>[(key, value)],
@@ -304,10 +323,11 @@ class ManagedStorage {
   Future<void> _writeItemAsync(
     String key,
     String value,
-    String? currentBaseValue,
-  ) async {
+    String? currentBaseValue, [
+    List<String>? chunks,
+  ]) async {
     final state = _getStorageState(storage, key);
-    final plan = _getStorageWritePlan(key, value, currentBaseValue);
+    final plan = _getStorageWritePlan(key, value, currentBaseValue, chunks);
     for (final (writeKey, writeValue) in plan.writes) {
       await storage.setItemAsync(writeKey, writeValue);
     }
@@ -344,17 +364,19 @@ class ManagedStorage {
     final state = _getStorageState(storage, key);
     return _enqueueStorageOperation(state, () async {
       String? currentBaseValue;
+      List<String>? chunks;
       try {
         currentBaseValue = await storage.getItemAsync(key);
       } on Object catch (error) {
         state.cleanupComplete = false;
-        if (_splitStorageValue(value).length > 1) {
+        chunks = _splitStorageValue(value);
+        if (chunks.length > 1) {
           _logWriteError(key, error);
           return;
         }
       }
       try {
-        await _writeItemAsync(key, value, currentBaseValue);
+        await _writeItemAsync(key, value, currentBaseValue, chunks);
       } on Object catch (error) {
         state.cleanupComplete = false;
         _logWriteError(key, error);

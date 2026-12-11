@@ -55,6 +55,7 @@ class ConvexTokenAuth implements ConvexAuthClient {
   Timer? _refetchTimer;
   DateTime? _refetchAt;
   void Function()? _unsubscribeFocus;
+  void Function()? _cleanupFocusSetup;
 
   @override
   void setAuth(
@@ -166,7 +167,9 @@ class ConvexTokenAuth implements ConvexAuthClient {
 
   // Timers can fire late after the device slept, so check again on resume.
   void _listenForResume() {
-    _unsubscribeFocus ??= getGlobalFocusManager().subscribe((focused) {
+    final focusManager = getGlobalFocusManager();
+    _cleanupFocusSetup ??= focusManager.setup();
+    _unsubscribeFocus ??= focusManager.subscribe((focused) {
       final refetchAt = _refetchAt;
       if (!focused || refetchAt == null) return;
       if (clock.now().isBefore(refetchAt)) return;
@@ -222,6 +225,8 @@ class ConvexTokenAuth implements ConvexAuthClient {
     _refetchAt = null;
     _unsubscribeFocus?.call();
     _unsubscribeFocus = null;
+    _cleanupFocusSetup?.call();
+    _cleanupFocusSetup = null;
     _config = null;
   }
 }

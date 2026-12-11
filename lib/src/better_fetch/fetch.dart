@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:re_better_auth/src/better_fetch/error.dart';
 import 'package:re_better_auth/src/better_fetch/plugins.dart';
@@ -17,8 +19,8 @@ Future<BetterFetchResponse<T>> betterFetch<T>(
   final hooks = initialized.hooks;
   final opts = initialized.options;
   final fetch = getFetch(opts);
-  final controller = CancelToken();
-  final signal = opts.signal ?? controller;
+  final controller = opts.signal == null ? CancelToken() : null;
+  final signal = opts.signal ?? controller!;
   final requestUrl = getURL(initialized.url, opts);
   final headers = await getHeaders(opts);
   final body = getBody(opts, headers);
@@ -33,7 +35,6 @@ Future<BetterFetchResponse<T>> betterFetch<T>(
     options: opts,
   );
   for (final onRequest in hooks.onRequest) {
-    if (onRequest == null) continue;
     final res = await onRequest(context);
     if (res != null) context.assign(res);
   }
@@ -47,7 +48,6 @@ Future<BetterFetchResponse<T>> betterFetch<T>(
   }
 
   for (final onResponse in hooks.onResponse) {
-    if (onResponse == null) continue;
     final r = await onResponse(
       ResponseContext(response: response, request: context),
     );
@@ -69,7 +69,6 @@ Future<BetterFetchResponse<T>> betterFetch<T>(
       data = response.bodyBytes;
     }
     for (final onSuccess in hooks.onSuccess) {
-      if (onSuccess == null) continue;
       await onSuccess(
         SuccessContext(data: data, response: response, request: context),
       );
@@ -77,17 +76,29 @@ Future<BetterFetchResponse<T>> betterFetch<T>(
     return (data: data as T?, error: null);
   }
 
-  final parser = options?.jsonParser ?? jsonParse;
+  final parser = options?.jsonParser;
   final responseText = response.text();
-  final isJSONResponse = isJSONParsable(responseText);
-  final errorObject = isJSONResponse ? await parser(responseText) : null;
+  var isJSONResponse = false;
+  Object? errorObject;
+  if (responseText.isNotEmpty) {
+    if (parser == null) {
+      try {
+        errorObject = jsonDecode(responseText);
+        isJSONResponse = true;
+      } on FormatException {
+        // Non-JSON error body; keep errorObject null.
+      }
+    } else if (isJSONParsable(responseText)) {
+      isJSONResponse = true;
+      errorObject = await parser(responseText);
+    }
+  }
   final error = BetterFetchError(
     response.status,
     response.statusText,
     errorObject,
   );
   for (final onError in hooks.onError) {
-    if (onError == null) continue;
     await onError(
       ErrorContext(
         response: response,
@@ -104,7 +115,6 @@ Future<BetterFetchResponse<T>> betterFetch<T>(
     final retryAttempt = options.retryAttempt ?? 0;
     if (await retryStrategy.shouldAttemptRetry(retryAttempt, response)) {
       for (final onRetry in hooks.onRetry) {
-        if (onRetry == null) continue;
         await onRetry(ResponseContext(response: response, request: context));
       }
       await Future<void>.delayed(retryStrategy.getDelay(retryAttempt));

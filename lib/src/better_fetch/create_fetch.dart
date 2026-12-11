@@ -21,23 +21,29 @@ BetterFetchPlugin applySchemaPlugin(BetterFetchOption config) =>
 
 /// A configured `$fetch`: call it like a function with a URL and options.
 class BetterFetch {
-  BetterFetch._(this.config);
+  BetterFetch._(this.config)
+    : _schemaPlugin = config.query == null ? null : applySchemaPlugin(config);
 
   /// Defaults merged under every call's options.
   final BetterFetchOption config;
+
+  final BetterFetchPlugin? _schemaPlugin;
 
   /// Sends [url] with [options] merged over [config]; see [betterFetch].
   Future<BetterFetchResponse<T>> call<T>(
     String url, [
     BetterFetchOption? options,
   ]) async {
+    final schemaPlugin = _schemaPlugin;
     final opts = config.merge(options)
-      ..headers = mergeHeaders([config.headers, options?.headers])
-      ..plugins = <BetterFetchPlugin>[
+      ..headers = mergeHeaders([config.headers, options?.headers]);
+    if (schemaPlugin != null || options?.plugins != null) {
+      opts.plugins = <BetterFetchPlugin>[
         ...?config.plugins,
-        applySchemaPlugin(config),
+        ?schemaPlugin,
         ...?options?.plugins,
       ];
+    }
     if (config.catchAllError ?? false) {
       try {
         return await betterFetch<T>(url, opts);

@@ -41,14 +41,15 @@ String createURL(String path, String scheme) =>
 bool _truthy(Object? value) =>
     value != null && value != false && value != 0 && value != '';
 
-/// Merges a `Set-Cookie` [header] into the stored cookie JSON [prevCookie].
-/// `Max-Age<=0` or a past `Expires` deletes; others store `{value, expires}`.
-String getSetCookie(String header, [String? prevCookie]) {
-  final parsed = parseSetCookieHeader(header);
+String _mergeSetCookie(
+  Map<String, CookieAttributes> parsed, [
+  String? prevCookie,
+]) {
   final previous = safeJSONParse(prevCookie);
   final toSetCookie = previous is Map<String, Object?>
       ? Map<String, Object?>.of(previous)
       : <String, Object?>{};
+  final now = clock.now();
   parsed.forEach((key, cookie) {
     final expiresAt = cookie.expires;
     final maxAge = cookie.maxAge;
@@ -56,7 +57,6 @@ String getSetCookie(String header, [String? prevCookie]) {
       toSetCookie.remove(key);
       return;
     }
-    final now = clock.now();
     final expires = maxAge != null
         ? now.add(Duration(seconds: maxAge))
         : expiresAt;
@@ -71,6 +71,11 @@ String getSetCookie(String header, [String? prevCookie]) {
   });
   return jsonStringify(toSetCookie);
 }
+
+/// Merges a `Set-Cookie` [header] into the stored cookie JSON [prevCookie].
+/// `Max-Age<=0` or a past `Expires` deletes; others store `{value, expires}`.
+String getSetCookie(String header, [String? prevCookie]) =>
+    _mergeSetCookie(parseSetCookieHeader(header), prevCookie);
 
 /// Builds a `Cookie` header (`a=1; b=2`) from stored cookie JSON, skipping
 /// expired entries. Returns an empty string when nothing is stored.
@@ -108,6 +113,7 @@ String? _getOAuthStateValue(String? cookieJson, List<String> cookiePrefix) {
 /// Whether a session cookie's value differs, ignoring expiry-only changes.
 bool hasSessionCookieChanged(String? prevCookie, String newCookie) {
   if (prevCookie == null || prevCookie.isEmpty) return true;
+  if (prevCookie == newCookie) return false;
   try {
     final prev = jsonDecode(prevCookie);
     final next = jsonDecode(newCookie);
@@ -133,10 +139,10 @@ bool hasSessionCookieChanged(String? prevCookie, String newCookie) {
   }
 }
 
-/// Whether [setCookieHeader] sets a better-auth cookie: a name starting with
-/// a prefix (after `__Secure-`), or for `''` ending in `session_token`/`data`.
-bool hasBetterAuthCookies(String setCookieHeader, List<String> cookiePrefix) {
-  final cookies = parseSetCookieHeader(setCookieHeader);
+bool _hasBetterAuthCookies(
+  Map<String, CookieAttributes> cookies,
+  List<String> cookiePrefix,
+) {
   const cookieSuffixes = <String>['session_token', 'session_data'];
   for (final name in cookies.keys) {
     final nameWithoutSecure = stripSecureCookiePrefix(name);
@@ -151,8 +157,13 @@ bool hasBetterAuthCookies(String setCookieHeader, List<String> cookiePrefix) {
   return false;
 }
 
+/// Whether [setCookieHeader] sets a better-auth cookie: a name starting with
+/// a prefix (after `__Secure-`), or for `''` ending in `session_token`/`data`.
+bool hasBetterAuthCookies(String setCookieHeader, List<String> cookiePrefix) =>
+    _hasBetterAuthCookies(parseSetCookieHeader(setCookieHeader), cookiePrefix);
+
 String _pathname(Object url, [String? baseURL]) {
-  final target = Uri.tryParse('$url');
+  final target = url is Uri ? url : Uri.tryParse('$url');
   if (target == null) return '';
   if (target.hasScheme || baseURL == null) return target.path;
   return Uri.tryParse(baseURL)?.resolveUri(target).path ?? target.path;
@@ -206,6 +217,7 @@ class FlutterClientPlugin extends BetterAuthClientPlugin {
   final FlutterWebAuth2Options webAuthOptions;
 
   final OpenAuthSession _openAuthSession;
+  late final String _origin = createURL('', scheme);
   ClientStore? _store;
   Future<void>? _sessionCacheHydration;
 
@@ -309,10 +321,11 @@ class FlutterClientPlugin extends BetterAuthClientPlugin {
     final setCookie = context.response.headers.get('set-cookie');
     if (setCookie != null && setCookie.isNotEmpty) {
       // Ignore third-party cookies such as `__cf_bm` to avoid refetch loops.
-      if (hasBetterAuthCookies(setCookie, cookiePrefix)) {
+      final parsedCookies = parseSetCookieHeader(setCookie);
+      if (_hasBetterAuthCookies(parsedCookies, cookiePrefix)) {
         final update = await storage.updateItemAsync(
           cookieName,
-          (currentValue) => getSetCookie(setCookie, currentValue),
+          (currentValue) => _mergeSetCookie(parsedCookies, currentValue),
         );
         if (update != null &&
             hasSessionCookieChanged(update.previousValue, update.value)) {
@@ -394,7 +407,7 @@ class FlutterClientPlugin extends BetterAuthClientPlugin {
       options.headers = <String, String?>{
         ...?options.headers,
         if (cookie.isNotEmpty) 'cookie': cookie,
-        if (isLinkSocial) 'expo-origin': createURL('', scheme),
+        if (isLinkSocial) 'expo-origin': _origin,
         'x-skip-oauth-proxy': 'true',
       };
     } else {
@@ -403,10 +416,11 @@ class FlutterClientPlugin extends BetterAuthClientPlugin {
       options.headers = <String, String?>{
         ...?options.headers,
         if (cookie.isNotEmpty) 'cookie': cookie,
-        'expo-origin': createURL('', scheme),
+        'expo-origin': _origin,
         'x-skip-oauth-proxy': 'true',
       };
       if (body is Map<String, Object?>) {
+        Map<String, Object?>? updatedBody;
         for (final key in const <String>[
           'callbackURL',
           'newUserCallbackURL',
@@ -414,9 +428,13 @@ class FlutterClientPlugin extends BetterAuthClientPlugin {
         ]) {
           final value = body[key];
           if (value is String && value.startsWith('/')) {
-            body[key] = createURL(value, scheme);
+            (updatedBody ??= Map<String, Object?>.of(body))[key] = createURL(
+              value,
+              scheme,
+            );
           }
         }
+        if (updatedBody != null) options.body = updatedBody;
       }
       if (pathname.endsWith('/sign-out')) await _clearSessionCache();
     }

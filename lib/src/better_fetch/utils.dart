@@ -21,11 +21,19 @@ const Set<String> _textTypes = <String>{
   'application/html',
 };
 
+String _extractMediaType(String contentType) {
+  final semicolon = contentType.indexOf(';');
+  final raw = semicolon == -1
+      ? contentType
+      : contentType.substring(0, semicolon);
+  return raw.trim().toLowerCase();
+}
+
 /// How a body is read: `json`, `text` or `blob` (bytes).
 String detectResponseType(FetchResponse response) {
   final contentType = response.headers.get('content-type');
   if (contentType == null) return 'json';
-  final mediaType = contentType.split(';').first;
+  final mediaType = _extractMediaType(contentType);
   if (_jsonRe.hasMatch(mediaType)) return 'json';
   if (_textTypes.contains(mediaType) || mediaType.startsWith('text/')) {
     return 'text';
@@ -76,34 +84,28 @@ Object? _toEncodable(Object? value) {
   return (value as dynamic).toJson();
 }
 
-Dio? _defaultDio;
+FetchEsque? _defaultFetch;
 
 /// The transport for [options]: `customFetchImpl` or a shared Dio instance.
 FetchEsque getFetch([BetterFetchOption? options]) =>
-    options?.customFetchImpl ?? dioFetch(_defaultDio ??= Dio());
+    options?.customFetchImpl ?? (_defaultFetch ??= dioFetch(Dio()));
+
+const Set<String> _payloadMethods = <String>{'POST', 'PUT', 'PATCH', 'DELETE'};
+const Set<String> _routeMethods = <String>{
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+};
 
 /// Whether [method] carries a body.
-bool isPayloadMethod(String? method) {
-  if (method == null) return false;
-  return const [
-    'POST',
-    'PUT',
-    'PATCH',
-    'DELETE',
-  ].contains(method.toUpperCase());
-}
+bool isPayloadMethod(String? method) =>
+    method != null && _payloadMethods.contains(method.toUpperCase());
 
 /// Whether [method] is a regular route method.
-bool isRouteMethod(String? method) {
-  if (method == null) return false;
-  return const [
-    'GET',
-    'POST',
-    'PUT',
-    'PATCH',
-    'DELETE',
-  ].contains(method.toUpperCase());
-}
+bool isRouteMethod(String? method) =>
+    method != null && _routeMethods.contains(method.toUpperCase());
 
 /// Merges header maps left to right, dropping `null` values.
 Map<String, String> mergeHeaders(List<Map<String, String?>?> sources) {
@@ -119,13 +121,14 @@ Map<String, String> mergeHeaders(List<Map<String, String?>?> sources) {
 
 /// Request headers by lower-case name, with auth and JSON content type added.
 Future<Map<String, String>> getHeaders([BetterFetchOption? opts]) async {
-  final headers = <String, String>{
-    for (final MapEntry(:key, :value) in mergeHeaders([
-      opts?.headers,
-      await getAuthHeader(opts),
-    ]).entries)
-      key.toLowerCase(): value,
-  };
+  final headers = <String, String>{};
+  opts?.headers?.forEach((key, value) {
+    if (value != null) headers[key.toLowerCase()] = value;
+  });
+  if (opts?.auth != null) {
+    final authHeaders = await getAuthHeader(opts);
+    authHeaders.forEach((key, value) => headers[key.toLowerCase()] = value);
+  }
   if (!headers.containsKey('content-type')) {
     final contentType = detectContentType(opts?.body);
     if (contentType != null) headers['content-type'] = contentType;
@@ -139,7 +142,7 @@ String? detectContentType(Object? body) =>
 
 String? _getMediaType(Map<String, String> headers) {
   final contentType = headers['content-type'];
-  return contentType?.split(';').first.trim().toLowerCase();
+  return contentType == null ? null : _extractMediaType(contentType);
 }
 
 bool _isFalsy(Object? value) =>

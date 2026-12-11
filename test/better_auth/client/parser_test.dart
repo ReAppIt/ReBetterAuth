@@ -63,5 +63,25 @@ void main() {
       expect(parsed['a'], DateTime.utc(2026, 10, 12, 10));
       expect(parsed['b'], DateTime.utc(2026, 10, 12, 10));
     });
+
+    test('revives ISO dates with 1 to 7 fractional digits accurately', () {
+      final parsed =
+          parseJSON(
+                '{"d1":"2026-10-12T10:00:00.5Z",'
+                '"d6":"2026-10-12T10:00:00.123456Z",'
+                '"d7":"2026-10-12T10:00:00.1234567+02:00"}',
+              )!
+              as Map<String, Object?>;
+      expect(parsed['d1'], DateTime.utc(2026, 10, 12, 10, 0, 0, 500));
+      expect(parsed['d6'], DateTime.utc(2026, 10, 12, 10, 0, 0, 123, 456));
+      expect(parsed['d7'], DateTime.utc(2026, 10, 12, 8, 0, 0, 123, 456));
+    });
+
+    test('leaves date strings untouched when parseDates is false', () {
+      final parsed =
+          parseJSON('{"a":"2026-10-12T10:00:00.000Z"}', parseDates: false)!
+              as Map<String, Object?>;
+      expect(parsed['a'], '2026-10-12T10:00:00.000Z');
+    });
   });
 }

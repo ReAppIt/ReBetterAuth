@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_better_auth/src/better_auth/client/session_atom.dart';
@@ -672,6 +673,37 @@ void main() {
         async.flushTimers();
         expect(fetchCallCount, 2);
         expect(session.value.data?.json, same(initialData?.json));
+      });
+    });
+
+    test('should respect epoch-millisecond expiresAt on remount', () {
+      fakeAsync((async) {
+        var fetchCount = 0;
+        final fake = FakeFetch((_) {
+          fetchCount++;
+          return jsonResponse(<String, Object?>{
+            'user': <String, Object?>{'id': 'user-1'},
+            'session': <String, Object?>{
+              'id': 'session-1',
+              'expiresAt':
+                  clock.now().millisecondsSinceEpoch +
+                  storeUnmountDelay.inMilliseconds ~/ 2,
+            },
+          });
+        });
+        final session = getSessionAtom(_fetch(fake)).session;
+
+        final first = session.listen((_, _) {});
+        async.elapse(Duration.zero);
+        expect(fetchCount, 1);
+
+        first();
+        async.elapse(storeUnmountDelay);
+
+        final second = session.listen((_, _) {});
+        async.elapse(Duration.zero);
+        expect(fetchCount, 2);
+        second();
       });
     });
   });

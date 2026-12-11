@@ -341,5 +341,13 @@ void main() {
       final sessions = await client.listSessions();
       expect(sessions.data?.single.token, 't1');
     });
+
+    test('exposes base error codes including FAILED_TO_DELETE_USER', () {
+      final client = createAuthClient();
+      expect(
+        client.$errorCodes['FAILED_TO_DELETE_USER']?.message,
+        'Failed to delete user',
+      );
+    });
   });
 }

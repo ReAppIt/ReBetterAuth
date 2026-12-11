@@ -27,9 +27,14 @@ const List<String> _paths = <String>[
   '/sign-up/email',
 ];
 
+final Uri _localhostUri = Uri.parse('http://localhost');
+
 String? _defaultResolveMethod(Object url) {
-  final pathname = Uri.parse('http://localhost').resolve('$url').path;
-  if (_paths.any(pathname.contains)) return pathname.split('/').last;
+  final pathname = url is Uri ? url.path : _localhostUri.resolve('$url').path;
+  if (_paths.any(pathname.contains)) {
+    final slash = pathname.lastIndexOf('/');
+    return slash == -1 ? pathname : pathname.substring(slash + 1);
+  }
   if (pathname.contains('siwe')) return 'siwe';
   if (pathname.contains('/passkey/verify-authentication')) return 'passkey';
   return null;

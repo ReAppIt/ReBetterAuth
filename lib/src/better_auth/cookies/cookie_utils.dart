@@ -71,27 +71,31 @@ String stripSecureCookiePrefix(String cookieName) {
 
 /// Splits a comma-joined `Set-Cookie` value, keeping commas inside `Expires`.
 List<String> splitSetCookieHeader(String setCookie) {
-  if (setCookie.isEmpty) return <String>[];
+  final len = setCookie.length;
+  if (len == 0) return <String>[];
   final result = <String>[];
   var start = 0;
   var i = 0;
-  while (i < setCookie.length) {
-    if (setCookie[i] == ',') {
+  while (i < len) {
+    if (setCookie.codeUnitAt(i) == 0x2C /* , */ ) {
       var j = i + 1;
-      while (j < setCookie.length && setCookie[j] == ' ') {
+      while (j < len && setCookie.codeUnitAt(j) == 0x20 /* space */ ) {
         j++;
       }
-      while (j < setCookie.length &&
-          setCookie[j] != '=' &&
-          setCookie[j] != ';' &&
-          setCookie[j] != ',') {
+      while (j < len) {
+        final unit = setCookie.codeUnitAt(j);
+        if (unit == 0x3D /* = */ ||
+            unit == 0x3B /* ; */ ||
+            unit == 0x2C /* , */ ) {
+          break;
+        }
         j++;
       }
-      if (j < setCookie.length && setCookie[j] == '=') {
+      if (j < len && setCookie.codeUnitAt(j) == 0x3D /* = */ ) {
         final part = setCookie.substring(start, i).trim();
         if (part.isNotEmpty) result.add(part);
         start = i + 1;
-        while (start < setCookie.length && setCookie[start] == ' ') {
+        while (start < len && setCookie.codeUnitAt(start) == 0x20) {
           start++;
         }
         i = start;
@@ -126,19 +130,22 @@ DateTime? _parseDate(String value) {
 Map<String, CookieAttributes> parseSetCookieHeader(String setCookie) {
   final cookies = <String, CookieAttributes>{};
   for (final cookieString in splitSetCookieHeader(setCookie)) {
-    final parts = cookieString.split(';').map((part) => part.trim()).toList();
-    final nameValue = parts.first;
-    final attributes = parts.skip(1);
-    final nameParts = nameValue.split('=');
-    final name = nameParts.first;
+    final parts = cookieString.split(';');
+    final nameValue = parts.first.trim();
+    final eqIndex = nameValue.indexOf('=');
+    final name = eqIndex == -1 ? nameValue : nameValue.substring(0, eqIndex);
     if (name.isEmpty) continue;
-    final value = _unquoteCookieValue(nameParts.skip(1).join('='));
-    final attr = CookieAttributes(_tryDecode(value));
-    for (final attribute in attributes) {
-      final attrParts = attribute.split('=');
-      final attrValue = attrParts.skip(1).join('=');
+    final rawValue = eqIndex == -1 ? '' : nameValue.substring(eqIndex + 1);
+    final attr = CookieAttributes(_tryDecode(_unquoteCookieValue(rawValue)));
+    for (var i = 1; i < parts.length; i++) {
+      final attribute = parts[i].trim();
+      final attrEq = attribute.indexOf('=');
+      final attrName = attrEq == -1
+          ? attribute
+          : attribute.substring(0, attrEq);
+      final attrValue = attrEq == -1 ? '' : attribute.substring(attrEq + 1);
       final hasValue = attrValue.isNotEmpty;
-      final normalizedName = attrParts.first.trim().toLowerCase();
+      final normalizedName = attrName.trim().toLowerCase();
       switch (normalizedName) {
         case 'max-age':
           attr.maxAge = hasValue ? _parseInt(attrValue.trim()) : null;

@@ -13,7 +13,9 @@ bool isJsonEqual(Object? a, Object? b) {
   if (a is Map<String, Object?> && b is Map<String, Object?>) {
     if (a.length != b.length) return false;
     for (final MapEntry(:key, :value) in a.entries) {
-      if (!b.containsKey(key) || !isJsonEqual(value, b[key])) return false;
+      final other = b[key];
+      if (other == null && !b.containsKey(key)) return false;
+      if (!isJsonEqual(value, other)) return false;
     }
     return true;
   }

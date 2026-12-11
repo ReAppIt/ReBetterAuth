@@ -145,39 +145,41 @@ class BetterFetchOption {
 
   /// Returns `{...this, ...other}`: every non-null field of [other] wins.
   BetterFetchOption merge(BetterFetchOption? other) {
-    final merged = copy();
-    if (other == null) return merged;
-    merged
-      ..method = other.method ?? method
-      ..headers = other.headers == null
-          ? merged.headers
-          : Map<String, String?>.of(other.headers!)
-      ..body = other.body == null ? merged.body : _copyBody(other.body)
-      ..query = other.query == null
-          ? merged.query
-          : Map<String, Object?>.of(other.query!)
-      ..params = other.params ?? params
-      ..baseURL = other.baseURL ?? baseURL
-      ..timeout = other.timeout ?? timeout
-      ..retry = other.retry ?? retry
-      ..retryAttempt = other.retryAttempt ?? retryAttempt
-      ..auth = other.auth ?? auth
-      ..throwOnError = other.throwOnError ?? throwOnError
-      ..jsonParser = other.jsonParser ?? jsonParser
-      ..plugins = other.plugins == null
-          ? merged.plugins
-          : List<BetterFetchPlugin>.of(other.plugins!)
-      ..onRequest = other.onRequest ?? onRequest
-      ..onResponse = other.onResponse ?? onResponse
-      ..onSuccess = other.onSuccess ?? onSuccess
-      ..onError = other.onError ?? onError
-      ..onRetry = other.onRetry ?? onRetry
-      ..signal = other.signal ?? signal
-      ..customFetchImpl = other.customFetchImpl ?? customFetchImpl
-      ..catchAllError = other.catchAllError ?? catchAllError
-      ..disableSignal = other.disableSignal ?? disableSignal
-      ..extra = <String, Object?>{...extra, ...other.extra};
-    return merged;
+    if (other == null) return copy();
+    final mergedHeaders = other.headers ?? headers;
+    final mergedQuery = other.query ?? query;
+    final mergedPlugins = other.plugins ?? plugins;
+    return BetterFetchOption(
+      method: other.method ?? method,
+      headers: mergedHeaders == null
+          ? null
+          : Map<String, String?>.of(mergedHeaders),
+      body: _copyBody(other.body ?? body),
+      query: mergedQuery == null ? null : Map<String, Object?>.of(mergedQuery),
+      params: other.params ?? params,
+      baseURL: other.baseURL ?? baseURL,
+      timeout: other.timeout ?? timeout,
+      retry: other.retry ?? retry,
+      retryAttempt: other.retryAttempt ?? retryAttempt,
+      auth: other.auth ?? auth,
+      throwOnError: other.throwOnError ?? throwOnError,
+      jsonParser: other.jsonParser ?? jsonParser,
+      plugins: mergedPlugins == null
+          ? null
+          : List<BetterFetchPlugin>.of(mergedPlugins),
+      onRequest: other.onRequest ?? onRequest,
+      onResponse: other.onResponse ?? onResponse,
+      onSuccess: other.onSuccess ?? onSuccess,
+      onError: other.onError ?? onError,
+      onRetry: other.onRetry ?? onRetry,
+      signal: other.signal ?? signal,
+      customFetchImpl: other.customFetchImpl ?? customFetchImpl,
+      catchAllError: other.catchAllError ?? catchAllError,
+      disableSignal: other.disableSignal ?? disableSignal,
+      extra: extra.isEmpty && other.extra.isEmpty
+          ? null
+          : <String, Object?>{...extra, ...other.extra},
+    );
   }
 
   static Object? _copyBody(Object? body) =>
@@ -188,17 +190,32 @@ class BetterFetchOption {
 class FetchHeaders {
   /// Wraps [headers], whose names are matched case-insensitively.
   FetchHeaders([Map<String, List<String>>? headers])
-    : _headers = <String, List<String>>{
-        for (final MapEntry(:key, :value) in (headers ?? const {}).entries)
-          key.toLowerCase(): List<String>.of(value),
-      };
+    : _headers = _normalize(headers);
+
+  static Map<String, List<String>> _normalize(
+    Map<String, List<String>>? headers,
+  ) {
+    if (headers == null || headers.isEmpty) return <String, List<String>>{};
+    final normalized = <String, List<String>>{};
+    headers.forEach((key, value) {
+      final lower = key.toLowerCase();
+      final existing = normalized[lower];
+      if (existing == null) {
+        normalized[lower] = List<String>.of(value);
+      } else {
+        existing.addAll(value);
+      }
+    });
+    return normalized;
+  }
 
   final Map<String, List<String>> _headers;
 
   /// The value of [name], or `null`; repeated values are comma-joined.
   String? get(String name) {
     final values = _headers[name.toLowerCase()];
-    return values == null || values.isEmpty ? null : values.join(', ');
+    if (values == null || values.isEmpty) return null;
+    return values.length == 1 ? values.first : values.join(', ');
   }
 
   /// Every value of [name], in order.
@@ -257,9 +274,11 @@ class FetchResponse {
   /// Final URL after redirects, when the transport reports it.
   final Uri? url;
 
+  String? _cachedText;
+
   /// Whether [status] is in the 2xx range.
   bool get ok => status >= 200 && status < 300;
 
   /// The body decoded as UTF-8.
-  String text() => utf8.decode(bodyBytes, allowMalformed: true);
+  String text() => _cachedText ??= utf8.decode(bodyBytes, allowMalformed: true);
 }

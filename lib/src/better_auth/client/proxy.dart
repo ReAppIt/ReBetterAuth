@@ -35,34 +35,35 @@ Future<BetterFetchResponse<T>> callDynamicPath<T>(
   ClientFetchOption? fetchOptions,
   ClientFetchOption? defaultFetchOptions,
 }) {
-  final options = (defaultFetchOptions ?? ClientFetchOption()).merge(
-    fetchOptions,
-  );
+  final callOptions = defaultFetchOptions == null && fetchOptions == null
+      ? ClientFetchOption()
+      : (defaultFetchOptions ?? ClientFetchOption()).merge(fetchOptions);
+  final originalOnSuccess = callOptions.onSuccess;
   final method = getMethod(
     routePath,
     knownPathMethods,
     body: body,
     fetchOptions: fetchOptions,
   );
-  final extraBody = options.body;
-  final callOptions = options.copy()
+  final extraBody = callOptions.body;
+  callOptions
     ..body = isPayloadMethod(method)
         ? <String, Object?>{
             ...?body,
             if (extraBody is Map<String, Object?>) ...extraBody,
           }
         : null
-    ..query = query ?? options.query
+    ..query = query ?? callOptions.query
     ..method = method
     ..onSuccess = (context) async {
-      await options.onSuccess?.call(context);
-      if (options.disableSignal ?? false) return;
-      final matches = atomListeners.where((s) => s.matcher(routePath)).toList();
-      if (matches.isEmpty) return;
-      final visited = <String>{};
-      for (final match in matches) {
+      await originalOnSuccess?.call(context);
+      if ((callOptions.disableSignal ?? false) || atomListeners.isEmpty) return;
+      Set<String>? visited;
+      for (final match in atomListeners) {
+        if (!match.matcher(routePath)) continue;
         final signal = atoms[match.signal];
         if (signal == null) return;
+        visited ??= <String>{};
         if (!visited.add(match.signal)) continue;
         final val = signal.get();
         Timer(const Duration(milliseconds: 10), () => signal.set(val != true));

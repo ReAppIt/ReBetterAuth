@@ -7,7 +7,12 @@ final RegExp _iso8601Regex = RegExp(
 );
 
 Object? _reviveDate(Object? value) {
-  if (value is String && _iso8601Regex.hasMatch(value)) {
+  if (value is String &&
+      value.length >= 20 &&
+      value.codeUnitAt(value.length - 1) == 0x5A &&
+      value.codeUnitAt(4) == 0x2D &&
+      value.codeUnitAt(10) == 0x54 &&
+      _iso8601Regex.hasMatch(value)) {
     return DateTime.tryParse(value) ?? value;
   }
   return value;
