@@ -5,8 +5,9 @@ import 'package:re_better_auth/src/better_fetch/utils.dart';
 
 bool _isReservedPathSegment(String value) => value == '.' || value == '..';
 
-String _encodeLiteralPathSegment(String segment) =>
-    segment.split(':').map(Uri.encodeComponent).join(':');
+String _encodeLiteralPathSegment(String segment) => segment.contains(':')
+    ? segment.split(':').map(Uri.encodeComponent).join(':')
+    : Uri.encodeComponent(segment);
 
 String _resolvePathSegment(String segment, Map<String, String> pathParams) {
   final pathParam = pathParams[segment];
@@ -25,10 +26,18 @@ final RegExp _originRe = RegExp(
 
 String _withoutTrailingSlashes(String value) {
   var end = value.length;
-  while (end > 0 && value[end - 1] == '/') {
+  while (end > 0 && value.codeUnitAt(end - 1) == 0x2F) {
     end--;
   }
-  return value.substring(0, end);
+  return end == value.length ? value : value.substring(0, end);
+}
+
+String _withoutLeadingSlashes(String value) {
+  var start = 0;
+  while (start < value.length && value.codeUnitAt(start) == 0x2F) {
+    start++;
+  }
+  return start == 0 ? value : value.substring(start);
 }
 
 /// Splits at the first [separator]; the remainder keeps any later ones.
@@ -39,6 +48,7 @@ String _withoutTrailingSlashes(String value) {
 }
 
 Map<String, String> _getPathParams(String path, Object? params) {
+  if (params == null) return const <String, String>{};
   final pathParams = <String, String>{};
   if (params is List<Object?>) {
     final paramPaths = path.split('/').where((p) => p.startsWith(':')).toList();
@@ -61,8 +71,23 @@ String _fillPath(String path, Object? params) {
       .join('/');
 }
 
-String _serializeQuery(String? urlQuery, Map<String, Object?>? query) {
-  final queryParams = UrlSearchParams.parse(urlQuery ?? '');
+String _serializeQuery(
+  String? baseQuery,
+  String? urlQuery,
+  Map<String, Object?>? query,
+) {
+  final hasBase = baseQuery != null && baseQuery.isNotEmpty;
+  final hasUrl = urlQuery != null && urlQuery.isNotEmpty;
+  final hasQuery = query != null && query.isNotEmpty;
+  if (!hasBase && !hasUrl && !hasQuery) return '';
+  final initial = hasBase && hasUrl
+      ? '$baseQuery&$urlQuery'
+      : hasBase
+      ? baseQuery
+      : hasUrl
+      ? urlQuery
+      : '';
+  final queryParams = UrlSearchParams.parse(initial);
   query?.forEach((key, value) {
     if (value == null) return;
     if (value is String) {
@@ -97,8 +122,8 @@ Object _joinURL(
 ) {
   final (baseWithoutHash, _) = _splitOnce(base, '#');
   final (basePath, baseQuery) = _splitOnce(baseWithoutHash, '?');
-  final relativePath = path.replaceFirst(RegExp('^/+'), '');
-  final search = _serializeQuery('${baseQuery ?? ''}&${urlQuery ?? ''}', query);
+  final relativePath = _withoutLeadingSlashes(path);
+  final search = _serializeQuery(baseQuery, urlQuery, query);
   final href = '${_withoutTrailingSlashes(basePath)}/$relativePath$search';
   return _originRe.hasMatch(href) ? Uri.parse(href) : href;
 }

@@ -187,26 +187,26 @@ class BetterFetchPlugin {
 class CollectedHooks {
   /// Creates the lists, seeded with the per-call hooks of the options.
   CollectedHooks(BetterFetchOption? options)
-    : onRequest = <OnRequest?>[options?.onRequest],
-      onResponse = <OnResponse?>[options?.onResponse],
-      onSuccess = <OnSuccess?>[options?.onSuccess],
-      onError = <OnError?>[options?.onError],
-      onRetry = <OnRetry?>[options?.onRetry];
+    : onRequest = <OnRequest>[?options?.onRequest],
+      onResponse = <OnResponse>[?options?.onResponse],
+      onSuccess = <OnSuccess>[?options?.onSuccess],
+      onError = <OnError>[?options?.onError],
+      onRetry = <OnRetry>[?options?.onRetry];
 
   /// Request hooks in run order.
-  final List<OnRequest?> onRequest;
+  final List<OnRequest> onRequest;
 
   /// Response hooks in run order.
-  final List<OnResponse?> onResponse;
+  final List<OnResponse> onResponse;
 
   /// Success hooks in run order.
-  final List<OnSuccess?> onSuccess;
+  final List<OnSuccess> onSuccess;
 
   /// Error hooks in run order.
-  final List<OnError?> onError;
+  final List<OnError> onError;
 
   /// Retry hooks in run order.
-  final List<OnRetry?> onRetry;
+  final List<OnRetry> onRetry;
 }
 
 /// Runs every plugin `init` in order and collects the hooks.
@@ -225,11 +225,13 @@ initializePlugins(String url, BetterFetchOption? options) async {
       opts = pluginRes.options ?? opts;
       url = pluginRes.url;
     }
-    hooks.onRequest.add(plugin.hooks?.onRequest);
-    hooks.onResponse.add(plugin.hooks?.onResponse);
-    hooks.onSuccess.add(plugin.hooks?.onSuccess);
-    hooks.onError.add(plugin.hooks?.onError);
-    hooks.onRetry.add(plugin.hooks?.onRetry);
+    final pluginHooks = plugin.hooks;
+    if (pluginHooks == null) continue;
+    if (pluginHooks.onRequest case final hook?) hooks.onRequest.add(hook);
+    if (pluginHooks.onResponse case final hook?) hooks.onResponse.add(hook);
+    if (pluginHooks.onSuccess case final hook?) hooks.onSuccess.add(hook);
+    if (pluginHooks.onError case final hook?) hooks.onError.add(hook);
+    if (pluginHooks.onRetry case final hook?) hooks.onRetry.add(hook);
   }
   return (url: url, options: opts, hooks: hooks);
 }

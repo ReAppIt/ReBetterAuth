@@ -32,6 +32,7 @@ class DefaultOnlineManager implements OnlineManager {
   @override
   void setOnline(bool online) {
     isOnline = online;
+    if (_listeners.isEmpty) return;
     for (final listener in _listeners.toList()) {
       listener(online);
     }

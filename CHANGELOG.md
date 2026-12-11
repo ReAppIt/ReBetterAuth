@@ -1,8 +1,10 @@
 ## 0.3.0
 
-- Tracks better-auth and `@better-auth/expo` 1.7.25, better-fetch 1.3.3 and
-  `@convex-dev/better-auth` 0.13.0, the component's first Better Auth 1.7
-  release.
+- Tracks better-auth and `@better-auth/expo` 1.7.30 (adding
+  `FAILED_TO_DELETE_USER` to `baseErrorCodes`), better-fetch 1.3.3, nanostores
+  1.5.5 (`batch`, customizable `Atom.eq`, throwing-listener recovery and
+  atom-scoped queue unbind), `@convex-dev/better-auth` 0.13.1 and `convex`
+  1.51.2.
 - `linkSocial` with an `idToken` sends `expo-origin`, so the server's origin
   check accepts the session cookie it carries instead of failing with
   `MISSING_OR_NULL_ORIGIN`.
@@ -16,6 +18,14 @@
 - `ConvexBetterAuthProvider`: a non-forced token request joins a refresh in
   flight instead of returning the cached token, and `isLoading` ends once the
   session loads.
+- Fixes ISO date parsing for 4–7 fractional digits (microseconds no longer
+  overflow into seconds), epoch-millisecond `session.expiresAt` in remount
+  freshness checks, reference-counted focus/online manager `setup()`,
+  unmodifiable request body maps with relative callback URLs, case-colliding
+  `FetchHeaders`, `AtomListenable` synchronous `onMount` updates, and
+  exponential retry delay overflow on high attempt counts.
+- Performance improvements across request option merging, URL/query/cookie
+  parsing, JSON date revival, storage chunk splitting and `isJsonEqual`.
 
 ## 0.2.0
 

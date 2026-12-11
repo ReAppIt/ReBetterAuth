@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:re_better_auth/src/better_fetch/types.dart';
 
@@ -105,8 +104,16 @@ final class _ExponentialRetryStrategy implements RetryStrategy {
 
   @override
   Duration getDelay(int attempt) {
-    final delay = options.baseDelay * math.pow(2, attempt).toInt();
-    return delay < options.maxDelay ? delay : options.maxDelay;
+    final baseUs = options.baseDelay.inMicroseconds;
+    final maxUs = options.maxDelay.inMicroseconds;
+    if (baseUs <= 0 || maxUs <= 0) return Duration.zero;
+    if (attempt <= 0) {
+      return baseUs < maxUs ? options.baseDelay : options.maxDelay;
+    }
+    if (attempt >= 62) return options.maxDelay;
+    final multiplier = 1 << attempt;
+    if (baseUs >= maxUs / multiplier) return options.maxDelay;
+    return Duration(microseconds: baseUs * multiplier);
   }
 }
 

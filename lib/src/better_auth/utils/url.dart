@@ -9,18 +9,7 @@ String trimTrailingSlashes(String value) {
   return end == value.length ? value : value.substring(0, end);
 }
 
-bool _checkHasPath(String url) {
-  final uri = Uri.tryParse(url);
-  if (uri == null) {
-    throw BetterAuthError(
-      'Invalid base URL: $url. Please provide a valid base URL.',
-    );
-  }
-  final pathname = trimTrailingSlashes(uri.path);
-  return pathname.isNotEmpty && pathname != '/';
-}
-
-void _assertHasProtocol(String url) {
+Uri _parseBaseURL(String url) {
   final uri = Uri.tryParse(url);
   if (uri == null) {
     throw BetterAuthError(
@@ -32,12 +21,14 @@ void _assertHasProtocol(String url) {
       "Invalid base URL: $url. URL must include 'http://' or 'https://'",
     );
   }
+  return uri;
 }
 
 /// Appends [path] (default `/api/auth`) unless [url] already has a path.
 String withPath(String url, [String? path]) {
-  _assertHasProtocol(url);
-  if (_checkHasPath(url)) return url;
+  final uri = _parseBaseURL(url);
+  final pathname = trimTrailingSlashes(uri.path);
+  if (pathname.isNotEmpty && pathname != '/') return url;
   final trimmedUrl = trimTrailingSlashes(url);
   final authPath = path ?? '/api/auth';
   if (authPath.isEmpty || authPath == '/') return trimmedUrl;

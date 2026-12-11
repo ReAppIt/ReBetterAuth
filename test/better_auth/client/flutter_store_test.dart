@@ -1,4 +1,5 @@
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_better_auth/re_better_auth.dart';
 
@@ -44,6 +45,37 @@ void main() {
         async.elapse(storeUnmountDelay);
         expect(mounted, isFalse);
       });
+    });
+
+    test('captures synchronous updates made inside onMount', () {
+      final atom = Atom<int>(0);
+      onMount(atom, () {
+        atom.set(42);
+        return null;
+      });
+      final listenable = AtomListenable<int>(atom);
+      void listener() {}
+
+      listenable.addListener(listener);
+      expect(listenable.value, 42);
+      listenable.removeListener(listener);
+    });
+
+    test('skips a listener removed during notification', () {
+      final atom = Atom<int>(0);
+      final listenable = AtomListenable<int>(atom);
+      final calls = <String>[];
+      late VoidCallback second;
+      second = () => calls.add('second');
+      listenable
+        ..addListener(() {
+          calls.add('first');
+          listenable.removeListener(second);
+        })
+        ..addListener(second);
+
+      atom.set(1);
+      expect(calls, ['first']);
     });
   });
 

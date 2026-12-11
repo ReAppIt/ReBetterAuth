@@ -7,13 +7,13 @@ its upstream source. This file is the map.
 
 | Project | Version | Source |
 |---|---|---|
-| `@better-auth/expo` | 1.7.25 | [`packages/expo`](https://github.com/better-auth/better-auth/tree/v1.7.25/packages/expo) |
-| `better-auth` client | 1.7.25 | [`packages/better-auth/src/client`](https://github.com/better-auth/better-auth/tree/v1.7.25/packages/better-auth/src/client) |
-| `@better-auth/core` | 1.7.25 | [`packages/core/src`](https://github.com/better-auth/better-auth/tree/v1.7.25/packages/core/src) |
+| `@better-auth/expo` | 1.7.30 | [`packages/expo`](https://github.com/better-auth/better-auth/tree/v1.7.30/packages/expo) |
+| `better-auth` client | 1.7.30 | [`packages/better-auth/src/client`](https://github.com/better-auth/better-auth/tree/v1.7.30/packages/better-auth/src/client) |
+| `@better-auth/core` | 1.7.30 | [`packages/core/src`](https://github.com/better-auth/better-auth/tree/v1.7.30/packages/core/src) |
 | `@better-fetch/fetch` | 1.3.3 | [`packages/better-fetch/src`](https://github.com/better-auth/better-fetch/tree/v1.3.3/packages/better-fetch/src) |
-| `nanostores` | 1.3.0 | [`atom`, `lifecycle`](https://github.com/nanostores/nanostores/tree/1.3.0) |
-| `@convex-dev/better-auth` | 0.13.0 | [`src`](https://github.com/get-convex/better-auth/tree/v0.13.0/src) |
-| `convex` | 1.50.0 | [`src`](https://github.com/get-convex/convex-js/tree/npm/1.50.0/src) |
+| `nanostores` | 1.5.5 | [`atom`, `lifecycle`](https://github.com/nanostores/nanostores/tree/1.5.5) |
+| `@convex-dev/better-auth` | 0.13.1 | [`src`](https://github.com/get-convex/better-auth/tree/v0.13.1/src) |
+| `convex` | 1.51.2 | [`src`](https://github.com/get-convex/convex-js/tree/npm/1.51.2/src) |
 
 ## File map
 
@@ -111,23 +111,23 @@ against a server, so `test/better_auth/plugins/*` is new too.
   style. Its routes are typed methods like the core ones (`emailOtp.*`,
   `signIn.emailOtp`, the deprecated `forgetPassword.emailOtp`), and the OTP
   `type` union is the `EmailOtpType` enum.
-- **Dates.** The session-cache restore and the typed date getters accept a
-  `DateTime`, an ISO string or epoch milliseconds, as JS `new Date(value)`
-  does: the Convex adapter sends dates as numbers.
+- **Dates.** The session-cache restore, session freshness check and typed date
+  getters accept a `DateTime`, an ISO string or epoch milliseconds, as JS
+  `new Date(value)` does: the Convex adapter sends dates as numbers.
 - **`isJsonEqual`** compares `DateTime` by value; JS compares `Date` objects by
   reference, which defeats its own data-reference reuse.
-- **`parser.ts`** has no prototype-pollution guards: `jsonDecode` has no
-  prototype to pollute.
+- **`parser.ts`** has no prototype-pollution guards (`jsonDecode` has no
+  prototype to pollute) and parses 4–7 fractional ISO date digits as
+  milliseconds plus microseconds instead of overflowing milliseconds.
 - **Errors.** A returned error is a `BetterFetchError` with `status`,
   `statusText` and the body in `error` (`message`, `code` getters), instead of
   the spread `{...body, status, statusText}` object. Session and query atoms
   wrap thrown transport errors as status `0`.
 - **Unparseable `Expires`** is treated as a session cookie instead of throwing
   on `toISOString()`.
-- **Listener queue.** A throwing atom listener no longer leaves nanostores'
-  global queue stuck.
 - **nanostores** `computed`, `map` and the other lifecycle hooks are not ported;
-  only plugins use them.
+  only plugins use them. Re-subscribing during the unmount delay cancels the
+  pending unmount timer so a subsequent unsubscribe gets a full delay.
 - **better-fetch** StandardSchema `output`/`errorSchema` validation,
   `createSchema` and `hookOptions.cloneResponse` are not ported. Responses are
   buffered, so they can be read more than once.
@@ -151,7 +151,8 @@ against a server, so `test/better_auth/plugins/*` is new too.
   `lastLoginMethodClient` getters return futures.
 - `cookiePrefix` is a `List<String>`; use `['']` for suffix matching.
 - The focus and online managers are installed when `flutterClient()` runs, not
-  on import.
+  on import, and reference-count `setup()` so overlapping clients share one
+  platform listener without leaking or tearing down each other's watcher.
 - `FocusManager` is `AuthFocusManager`, because Flutter already has a
   `FocusManager`.
 - The browser session is opened with the app `scheme` (what

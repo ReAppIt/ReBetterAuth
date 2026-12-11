@@ -8,6 +8,7 @@ import 'package:re_better_auth/src/better_auth/client/query.dart';
 import 'package:re_better_auth/src/better_auth/client/session_refresh.dart';
 import 'package:re_better_auth/src/better_auth/core/db.dart';
 import 'package:re_better_auth/src/better_auth/core/plugin_client.dart';
+import 'package:re_better_auth/src/better_auth/utils/date.dart';
 import 'package:re_better_auth/src/better_fetch/create_fetch.dart';
 import 'package:re_better_auth/src/better_fetch/error.dart';
 import 'package:re_better_auth/src/nanostores/atom.dart';
@@ -201,11 +202,9 @@ SessionAtomBundle getSessionAtom(
   int getFreshUntil() {
     final sessionJson = session.value.data?.json['session'];
     final expiresAt = sessionJson is Map<String, Object?>
-        ? sessionJson['expiresAt']
+        ? toDate(sessionJson['expiresAt'])
         : null;
-    final sessionExpiresAt = expiresAt is DateTime
-        ? expiresAt.millisecondsSinceEpoch
-        : _unbounded;
+    final sessionExpiresAt = expiresAt?.millisecondsSinceEpoch ?? _unbounded;
     return min(_nowMs() + storeUnmountDelay.inMilliseconds, sessionExpiresAt);
   }
 

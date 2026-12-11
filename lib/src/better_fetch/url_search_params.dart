@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 /// Minimal port of the WHATWG `URLSearchParams` used to build query strings.
 class UrlSearchParams {
@@ -9,6 +10,7 @@ class UrlSearchParams {
   factory UrlSearchParams.parse(String query) {
     final params = UrlSearchParams();
     final input = query.startsWith('?') ? query.substring(1) : query;
+    if (input.isEmpty) return params;
     for (final pair in input.split('&')) {
       if (pair.isEmpty) continue;
       final index = pair.indexOf('=');
@@ -56,23 +58,46 @@ class UrlSearchParams {
   bool has(String name) => _entries.any((entry) => entry.$1 == name);
 
   @override
-  String toString() =>
-      _entries.map((e) => '${_encode(e.$1)}=${_encode(e.$2)}').join('&');
-
-  static String _encode(String value) {
+  String toString() {
+    if (_entries.isEmpty) return '';
     final buffer = StringBuffer();
-    for (final byte in utf8.encode(value)) {
-      if (byte == 0x20) {
-        buffer.write('+');
-      } else if (_isUnescaped(byte)) {
-        buffer.writeCharCode(byte);
-      } else {
-        buffer
-          ..write('%')
-          ..write(byte.toRadixString(16).toUpperCase().padLeft(2, '0'));
-      }
+    for (var i = 0; i < _entries.length; i++) {
+      if (i > 0) buffer.writeCharCode(0x26 /* & */);
+      final (name, value) = _entries[i];
+      _writeEncoded(buffer, name);
+      buffer.writeCharCode(0x3D /* = */);
+      _writeEncoded(buffer, value);
     }
     return buffer.toString();
+  }
+
+  static const String _hexDigits = '0123456789ABCDEF';
+
+  static void _writeEncodedByte(StringBuffer buffer, int byte) {
+    if (byte == 0x20) {
+      buffer.writeCharCode(0x2B /* + */);
+    } else if (_isUnescaped(byte)) {
+      buffer.writeCharCode(byte);
+    } else {
+      buffer
+        ..writeCharCode(0x25 /* % */)
+        ..writeCharCode(_hexDigits.codeUnitAt(byte >> 4))
+        ..writeCharCode(_hexDigits.codeUnitAt(byte & 0x0F));
+    }
+  }
+
+  static void _writeEncoded(StringBuffer buffer, String value) {
+    final len = value.length;
+    for (var i = 0; i < len; i++) {
+      final unit = value.codeUnitAt(i);
+      if (unit > 0x7F) {
+        for (final byte in utf8.encode(value.substring(i))) {
+          _writeEncodedByte(buffer, byte);
+        }
+        return;
+      }
+      _writeEncodedByte(buffer, unit);
+    }
   }
 
   static bool _isUnescaped(int byte) =>
@@ -84,23 +109,38 @@ class UrlSearchParams {
       byte == 0x2E ||
       byte == 0x5F;
 
-  static final RegExp _hexPair = RegExp(r'^[0-9A-Fa-f]{2}$');
+  static int _hexDigit(int unit) {
+    if (unit >= 0x30 && unit <= 0x39) return unit - 0x30;
+    if (unit >= 0x41 && unit <= 0x46) return unit - 0x37;
+    if (unit >= 0x61 && unit <= 0x66) return unit - 0x57;
+    return -1;
+  }
 
   static String _decode(String value) {
-    final runes = value.replaceAll('+', ' ').runes.toList();
-    final bytes = <int>[];
-    for (var i = 0; i < runes.length; i++) {
-      final rune = runes[i];
-      if (rune == 0x25 && i + 2 < runes.length) {
-        final hex = String.fromCharCodes(runes, i + 1, i + 3);
-        if (_hexPair.hasMatch(hex)) {
-          bytes.add(int.parse(hex, radix: 16));
+    if (!value.contains('%') && !value.contains('+')) return value;
+    final raw = utf8.encode(value);
+    final out = Uint8List(raw.length);
+    var outLen = 0;
+    for (var i = 0; i < raw.length; i++) {
+      final byte = raw[i];
+      if (byte == 0x2B /* + */ ) {
+        out[outLen++] = 0x20;
+      } else if (byte == 0x25 /* % */ && i + 2 < raw.length) {
+        final hi = _hexDigit(raw[i + 1]);
+        final lo = _hexDigit(raw[i + 2]);
+        if (hi != -1 && lo != -1) {
+          out[outLen++] = (hi << 4) | lo;
           i += 2;
           continue;
         }
+        out[outLen++] = byte;
+      } else {
+        out[outLen++] = byte;
       }
-      bytes.addAll(utf8.encode(String.fromCharCode(rune)));
     }
-    return utf8.decode(bytes, allowMalformed: true);
+    return utf8.decode(
+      Uint8List.sublistView(out, 0, outLen),
+      allowMalformed: true,
+    );
   }
 }

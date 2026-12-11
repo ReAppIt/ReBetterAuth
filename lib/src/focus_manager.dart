@@ -5,6 +5,7 @@ import 'package:re_better_auth/src/better_auth/client/focus_manager.dart';
 class FlutterFocusManager implements AuthFocusManager {
   final Set<FocusListener> _listeners = <FocusListener>{};
   AppLifecycleListener? _subscription;
+  int _setupCount = 0;
 
   /// Last reported focus state; `null` until the first change.
   bool? isFocused;
@@ -19,6 +20,7 @@ class FlutterFocusManager implements AuthFocusManager {
   void setFocused(bool focused) {
     if (isFocused == focused) return;
     isFocused = focused;
+    if (_listeners.isEmpty) return;
     for (final listener in _listeners.toList()) {
       listener(focused);
     }
@@ -26,10 +28,18 @@ class FlutterFocusManager implements AuthFocusManager {
 
   @override
   void Function() setup() {
-    _subscription = AppLifecycleListener(
-      onStateChange: (state) => setFocused(state == AppLifecycleState.resumed),
-    );
+    if (_setupCount == 0) {
+      _subscription = AppLifecycleListener(
+        onStateChange: (state) =>
+            setFocused(state == AppLifecycleState.resumed),
+      );
+    }
+    _setupCount++;
+    var tornDown = false;
     return () {
+      if (tornDown) return;
+      tornDown = true;
+      if (--_setupCount > 0) return;
       _subscription?.dispose();
       _subscription = null;
     };

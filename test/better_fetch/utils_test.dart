@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_better_auth/re_better_auth.dart';
 import 'package:re_better_auth/src/better_fetch/url.dart';
+import 'package:re_better_auth/src/better_fetch/url_search_params.dart';
 import 'package:re_better_auth/src/better_fetch/utils.dart';
 
 void main() {
@@ -111,6 +112,64 @@ void main() {
       expect(
         getBody(BetterFetchOption(body: bytes), <String, String>{}),
         same(bytes),
+      );
+    });
+  });
+
+  group('edge cases', () {
+    test('detectResponseType handles mixed case and whitespace', () {
+      FetchResponse withType(String type) => FetchResponse(
+        status: 200,
+        bodyBytes: Uint8List(0),
+        headers: FetchHeaders(<String, List<String>>{
+          'Content-Type': <String>[type],
+        }),
+      );
+      expect(
+        detectResponseType(withType('TEXT/PLAIN ; charset=utf-8')),
+        'text',
+      );
+      expect(detectResponseType(withType('Application/XML')), 'text');
+      expect(
+        detectResponseType(withType('Application/JSON; charset=utf-8')),
+        'json',
+      );
+    });
+
+    test('FetchHeaders merges duplicate keys differing only in case', () {
+      final headers = FetchHeaders(<String, List<String>>{
+        'Set-Cookie': <String>['a=1'],
+        'set-cookie': <String>['b=2'],
+      });
+      expect(headers.getAll('SET-COOKIE'), <String>['a=1', 'b=2']);
+      expect(headers.get('set-cookie'), 'a=1, b=2');
+    });
+
+    test('ExponentialRetry caps large attempts without overflowing', () {
+      final strategy = createRetryStrategy(
+        const ExponentialRetry(
+          100,
+          baseDelay: Duration(milliseconds: 100),
+          maxDelay: Duration(seconds: 30),
+        ),
+      );
+      expect(strategy.getDelay(0), const Duration(milliseconds: 100));
+      expect(strategy.getDelay(1), const Duration(milliseconds: 200));
+      expect(strategy.getDelay(63), const Duration(seconds: 30));
+      expect(strategy.getDelay(100), const Duration(seconds: 30));
+    });
+
+    test('UrlSearchParams round-trips UTF-8, spaces and malformed escapes', () {
+      final parsed = UrlSearchParams.parse('a=hello+world&b=%E2%9C%93&c=%ZZ');
+      expect(parsed.get('a'), 'hello world');
+      expect(parsed.get('b'), '✓');
+      expect(parsed.get('c'), '%ZZ');
+      expect(
+        (UrlSearchParams()
+              ..append('a', 'hello world')
+              ..append('b', '✓'))
+            .toString(),
+        'a=hello+world&b=%E2%9C%93',
       );
     });
   });

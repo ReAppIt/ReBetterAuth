@@ -19,10 +19,27 @@ final RegExp _isoDateRegex = RegExp(
 );
 
 DateTime? _parseISODate(String value) {
+  final len = value.length;
+  if (len < 20 ||
+      len > 33 ||
+      value.codeUnitAt(4) != 0x2D ||
+      value.codeUnitAt(7) != 0x2D ||
+      value.codeUnitAt(10) != 0x54 ||
+      value.codeUnitAt(13) != 0x3A ||
+      value.codeUnitAt(16) != 0x3A) {
+    return null;
+  }
   final match = _isoDateRegex.firstMatch(value);
   if (match == null) return null;
   int part(int index) => int.parse(match.group(index)!);
-  final ms = match.group(7);
+  final fraction = match.group(7);
+  var millisecond = 0;
+  var microsecond = 0;
+  if (fraction != null) {
+    final padded = fraction.length < 6 ? fraction.padRight(6, '0') : fraction;
+    millisecond = int.parse(padded.substring(0, 3));
+    microsecond = int.parse(padded.substring(3, 6));
+  }
   var date = DateTime.utc(
     part(1),
     part(2),
@@ -30,7 +47,8 @@ DateTime? _parseISODate(String value) {
     part(4),
     part(5),
     part(6),
-    ms == null ? 0 : int.parse(ms.padRight(3, '0')),
+    millisecond,
+    microsecond,
   );
   final offsetSign = match.group(8);
   if (offsetSign != null) {
@@ -54,15 +72,18 @@ Object? parseJSON(
 }) {
   if (value is! String) return value;
   final trimmed = value.trim();
-  final lowerValue = trimmed.toLowerCase();
-  if (lowerValue.length <= 9 && _specialValues.containsKey(lowerValue)) {
-    return _specialValues[lowerValue];
+  if (trimmed.length <= 9) {
+    final lowerValue = trimmed.toLowerCase();
+    if (_specialValues.containsKey(lowerValue)) {
+      return _specialValues[lowerValue];
+    }
   }
   if (!_jsonSignature.hasMatch(trimmed)) {
     if (strict) throw const FormatException('[better-json] Invalid JSON');
     return value;
   }
   try {
+    if (!parseDates && reviver == null) return jsonDecode(trimmed);
     return jsonDecode(
       trimmed,
       reviver: (key, decoded) {
